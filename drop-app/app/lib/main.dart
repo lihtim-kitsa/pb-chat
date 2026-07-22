@@ -135,7 +135,7 @@ class _ModernChatScreenState extends State<ModernChatScreen> {
   String? _incomingCallOffer;
 
   // Audio Recording State
-  final _audioRecorder = Record();
+  final _audioRecorder = AudioRecorder();
   final _audioPlayer = AudioPlayer();
   bool _isRecording = false;
 
@@ -1046,10 +1046,8 @@ class _ModernChatScreenState extends State<ModernChatScreen> {
         final dir = await getApplicationDocumentsDirectory();
         final filePath = '${dir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
         await _audioRecorder.start(
+          const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 128000, sampleRate: 44100),
           path: filePath,
-          encoder: AudioEncoder.aacLc,
-          bitRate: 128000,
-          samplingRate: 44100,
         );
         setState(() { _isRecording = true; });
       }
