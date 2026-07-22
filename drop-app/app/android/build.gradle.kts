@@ -22,3 +22,17 @@ subprojects {
 tasks.register<Delete>("clean") {
     delete(rootProject.layout.buildDirectory)
 }
+
+subprojects {
+    afterEvaluate {
+        project.extensions.findByName("android")?.let { android ->
+            try {
+                android.javaClass.getMethod("setCompileSdk", Int::class.java).invoke(android, 36)
+            } catch (e: Exception) {
+                try {
+                    android.javaClass.getMethod("setCompileSdkVersion", Int::class.java).invoke(android, 36)
+                } catch (e2: Exception) {}
+            }
+        }
+    }
+}
