@@ -14,3 +14,4 @@ tracing-subscriber = "0.3"
 rand = "0.10.2"
 tower-http = { version = "0.5", features = ["fs", "cors"] }
 uuid = { version = "1.8", features = ["v4"] }
+bcrypt = "0.15"

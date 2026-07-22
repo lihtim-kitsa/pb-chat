@@ -55,7 +55,7 @@ struct AppStateInner {
     clients: HashMap<String, ClientSender>,
     mailbox: HashMap<String, Vec<Message>>,
     keys: HashMap<String, DeviceKeys>,
-    otps: HashMap<String, String>,
+    users: HashMap<String, String>, // username -> hashed_password
     last_seen: HashMap<String, u64>,
 }
 
@@ -67,39 +67,48 @@ async fn main() {
 
     tokio::fs::create_dir_all("uploads").await.unwrap();
 
+    let users_file = std::fs::read_to_string("users.json").unwrap_or_else(|_| "{}".to_string());
+    let users: HashMap<String, String> = serde_json::from_str(&users_file).unwrap_or_default();
+
     let state = Arc::new(RwLock::new(AppStateInner {
         clients: HashMap::new(),
         mailbox: HashMap::new(),
         keys: HashMap::new(),
-        otps: HashMap::new(),
+        users,
         last_seen: HashMap::new(),
     }));
 
     let app = Router::new()
         .route("/ws", get(ws_handler))
         .route("/keys/:device_id", post(upload_keys).get(fetch_keys))
-        .route("/auth/request-otp", post(request_otp))
-        .route("/auth/verify-otp", post(verify_otp))
+        .route("/auth/register", post(register))
+        .route("/auth/login", post(login))
         .route("/presence/:device_id", get(get_presence))
         .route("/upload", post(upload_file))
         .nest_service("/uploads", ServeDir::new("uploads"))
         .layer(CorsLayer::permissive())
-        .with_state(state);
+        .with_state(state.clone());
 
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
     tracing::info!("Relay server listening on 0.0.0.0:3000");
+    
+    // Periodically save users
+    let state_clone = state.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            let users = state_clone.read().await.users.clone();
+            let _ = tokio::fs::write("users.json", serde_json::to_string_pretty(&users).unwrap()).await;
+        }
+    });
+
     axum::serve(listener, app).await.unwrap();
 }
 
 #[derive(Deserialize)]
-struct AuthRequest {
-    phone: String,
-}
-
-#[derive(Deserialize)]
-struct VerifyRequest {
-    phone: String,
-    code: String,
+struct AuthPayload {
+    username: String,
+    password: String,
 }
 
 #[derive(Serialize)]
@@ -108,37 +117,40 @@ struct AuthResponse {
     message: String,
 }
 
-async fn request_otp(
+async fn register(
     State(state): State<AppState>,
-    Json(payload): Json<AuthRequest>,
-) -> impl IntoResponse {
-    let code: String = (0..6).map(|_| {
-        rand::rng().random_range(0..10).to_string()
-    }).collect();
-    
-    // In production, send SMS here. For now, print to console.
-    tracing::info!("====================================");
-    tracing::info!("OTP for {}: {}", payload.phone, code);
-    tracing::info!("====================================");
-
-    state.write().await.otps.insert(payload.phone, code);
-    
-    Json(AuthResponse { success: true, message: "OTP Sent".to_string() })
-}
-
-async fn verify_otp(
-    State(state): State<AppState>,
-    Json(payload): Json<VerifyRequest>,
+    Json(payload): Json<AuthPayload>,
 ) -> impl IntoResponse {
     let mut state = state.write().await;
-    if let Some(stored_code) = state.otps.get(&payload.phone) {
-        if stored_code == &payload.code {
-            state.otps.remove(&payload.phone);
-            return Json(AuthResponse { success: true, message: "Verified".to_string() });
+    
+    if state.users.contains_key(&payload.username) {
+        return Json(AuthResponse { success: false, message: "Username already exists".to_string() });
+    }
+
+    let hashed_password = bcrypt::hash(payload.password, bcrypt::DEFAULT_COST).unwrap();
+    state.users.insert(payload.username.clone(), hashed_password);
+    
+    let users = state.users.clone();
+    tokio::spawn(async move {
+        let _ = tokio::fs::write("users.json", serde_json::to_string_pretty(&users).unwrap()).await;
+    });
+
+    Json(AuthResponse { success: true, message: "Registered successfully".to_string() })
+}
+
+async fn login(
+    State(state): State<AppState>,
+    Json(payload): Json<AuthPayload>,
+) -> impl IntoResponse {
+    let state = state.read().await;
+    
+    if let Some(hashed_password) = state.users.get(&payload.username) {
+        if bcrypt::verify(&payload.password, hashed_password).unwrap_or(false) {
+            return Json(AuthResponse { success: true, message: "Login successful".to_string() });
         }
     }
     
-    Json(AuthResponse { success: false, message: "Invalid OTP".to_string() })
+    Json(AuthResponse { success: false, message: "Invalid username or password".to_string() })
 }
 
 async fn upload_keys(

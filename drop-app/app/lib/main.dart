@@ -10,6 +10,8 @@ import 'package:app/screens/whiteboard_screen.dart';
 import 'dart:io';
 import 'package:app/theme.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:http/http.dart' as http;
+import 'dart:convert';
 import 'package:record/record.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:path_provider/path_provider.dart';
@@ -107,7 +109,10 @@ class ModernChatScreen extends StatefulWidget {
 }
 
 class _ModernChatScreenState extends State<ModernChatScreen> {
-  late final TextEditingController _deviceController;
+  late final TextEditingController _deviceController; // Used as Username now
+  final TextEditingController _passwordController = TextEditingController();
+  bool _isLogin = true;
+  bool _isLoading = false;
   final TextEditingController _newContactController = TextEditingController();
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
@@ -280,6 +285,42 @@ class _ModernChatScreenState extends State<ModernChatScreen> {
     _localRenderer.dispose();
     _remoteRenderer.dispose();
     super.dispose();
+  }
+
+  Future<void> _authenticate() async {
+    final username = _deviceController.text.trim();
+    final password = _passwordController.text.trim();
+
+    if (username.isEmpty || password.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Username and password are required')));
+      return;
+    }
+
+    setState(() => _isLoading = true);
+
+    try {
+      final endpoint = _isLogin ? '/auth/login' : '/auth/register';
+      final response = await http.post(
+        Uri.parse('http://127.0.0.1:3000$endpoint'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'username': username, 'password': password}),
+      );
+
+      final data = jsonDecode(response.body);
+      
+      if (response.statusCode == 200 && data['success'] == true) {
+        if (!_isLogin) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Registered successfully! Now logging in...')));
+        }
+        await _connect();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(data['message'] ?? 'Authentication failed'), backgroundColor: Colors.red));
+      }
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error connecting to server: $e'), backgroundColor: Colors.red));
+    } finally {
+      setState(() => _isLoading = false);
+    }
   }
 
   Future<void> _connect() async {
@@ -1075,20 +1116,37 @@ class _ModernChatScreenState extends State<ModernChatScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text('CONNECT', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Theme.of(context).primaryColor)),
+              Text(_isLogin ? 'LOGIN' : 'REGISTER', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Theme.of(context).primaryColor)),
               const SizedBox(height: 24),
               SizedBox(
                 width: 300,
                 child: TextField(
                   controller: _deviceController,
-                  decoration: const InputDecoration(labelText: 'Device ID', border: OutlineInputBorder()),
+                  decoration: const InputDecoration(labelText: 'Username', border: OutlineInputBorder()),
+                ),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: 300,
+                child: TextField(
+                  controller: _passwordController,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: 'Password', border: OutlineInputBorder()),
                 ),
               ),
               const SizedBox(height: 24),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: Theme.of(context).primaryColor),
-                onPressed: _connect,
-                child: const Text('Start', style: TextStyle(color: Colors.white)),
+              if (_isLoading)
+                const CircularProgressIndicator()
+              else
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: Theme.of(context).primaryColor, minimumSize: const Size(300, 50)),
+                  onPressed: _authenticate,
+                  child: Text(_isLogin ? 'Login' : 'Register', style: const TextStyle(color: Colors.white, fontSize: 16)),
+                ),
+              const SizedBox(height: 16),
+              TextButton(
+                onPressed: () => setState(() => _isLogin = !_isLogin),
+                child: Text(_isLogin ? 'Need an account? Register' : 'Already have an account? Login'),
               ),
             ],
           ),
