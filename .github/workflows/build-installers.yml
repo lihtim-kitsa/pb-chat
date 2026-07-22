@@ -12,7 +12,7 @@ jobs:
     name: Build Windows MSIX
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -36,7 +36,7 @@ jobs:
         run: dart pub global run msix:create
 
       - name: Upload Windows MSIX
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v4
         with:
           name: pballs-chat-windows-msix
           path: drop-app/app/build/windows/x64/runner/Release/*.msix
@@ -45,7 +45,7 @@ jobs:
     name: Build macOS DMG
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -80,7 +80,7 @@ jobs:
         run: appdmg appdmg.json pballs-chat-macos.dmg
 
       - name: Upload macOS DMG
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v4
         with:
           name: pballs-chat-macos-dmg
           path: drop-app/app/pballs-chat-macos.dmg
@@ -89,7 +89,7 @@ jobs:
     name: Build Linux & Android
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
       - name: Install dependencies
         run: |
