@@ -1,0 +1,132 @@
+name: Build Cross-Platform Installers
+
+on:
+  push:
+    branches: [ "master", "main" ]
+  pull_request:
+    branches: [ "master", "main" ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    name: Build Windows MSIX
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+
+      - name: Install MSIX tooling
+        run: dart pub global activate msix
+
+      - name: Build Windows Executable
+        working-directory: drop-app/app
+        run: |
+          flutter pub get
+          flutter build windows
+
+      - name: Package MSIX
+        working-directory: drop-app/app
+        run: dart pub global run msix:create
+
+      - name: Upload Windows MSIX
+        uses: actions/upload-artifact@v3
+        with:
+          name: pballs-chat-windows-msix
+          path: drop-app/app/build/windows/x64/runner/Release/*.msix
+
+  build-macos:
+    name: Build macOS DMG
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+
+      - name: Build macOS App
+        working-directory: drop-app/app
+        run: |
+          flutter pub get
+          flutter build macos --release
+
+      - name: Install appdmg
+        run: npm install -g appdmg
+
+      - name: Create DMG config
+        working-directory: drop-app/app
+        run: |
+          echo '{
+            "title": "Pballs Chat",
+            "contents": [
+              { "x": 130, "y": 150, "type": "file", "path": "build/macos/Build/Products/Release/app.app" },
+              { "x": 390, "y": 150, "type": "link", "path": "/Applications" }
+            ]
+          }' > appdmg.json
+
+      - name: Package DMG
+        working-directory: drop-app/app
+        run: appdmg appdmg.json pballs-chat-macos.dmg
+
+      - name: Upload macOS DMG
+        uses: actions/upload-artifact@v3
+        with:
+          name: pballs-chat-macos-dmg
+          path: drop-app/app/pballs-chat-macos.dmg
+
+  build-linux-android:
+    name: Build Linux & Android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
+
+      - name: Install Rust & Targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android, i686-linux-android
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+
+      - name: Build Linux
+        working-directory: drop-app/app
+        run: |
+          flutter pub get
+          flutter build linux
+
+      - name: Build Android APK
+        working-directory: drop-app/app
+        run: flutter build apk --release
+
+      - name: Upload Linux Binary
+        uses: actions/upload-artifact@v3
+        with:
+          name: pballs-chat-linux
+          path: drop-app/app/build/linux/x64/release/bundle/
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v3
+        with:
+          name: pballs-chat-android-apk
+          path: drop-app/app/build/app/outputs/flutter-apk/app-release.apk
