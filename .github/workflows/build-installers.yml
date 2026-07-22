@@ -33,7 +33,7 @@ jobs:
 
       - name: Package MSIX
         working-directory: drop-app/app
-        run: dart pub global run msix:create
+        run: dart pub global run msix:create --install-certificate false
 
       - name: Upload Windows MSIX
         uses: actions/upload-artifact@v4
