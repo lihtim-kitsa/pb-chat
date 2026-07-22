@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:app/src/rust/api/client.dart';
 import 'package:app/main.dart'; // To navigate to ModernChatScreen
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:http/http.dart' as http;
+import 'dart:convert';
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({Key? key}) : super(key: key);
@@ -11,45 +13,41 @@ class AuthScreen extends StatefulWidget {
 }
 
 class _AuthScreenState extends State<AuthScreen> {
-  final TextEditingController _phoneController = TextEditingController();
-  final TextEditingController _otpController = TextEditingController();
-  bool _isOtpSent = false;
+  final TextEditingController _usernameController = TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
+  bool _isLogin = true;
   bool _isLoading = false;
   String _error = "";
 
-  Future<void> _requestOtp() async {
-    final phone = _phoneController.text.trim();
-    if (phone.isEmpty) return;
+  Future<void> _authenticate() async {
+    final username = _usernameController.text.trim();
+    final password = _passwordController.text.trim();
+    if (username.isEmpty || password.isEmpty) return;
 
     setState(() { _isLoading = true; _error = ""; });
     try {
-      await requestOtp(url: 'ws://127.0.0.1:3000/ws', phone: phone);
-      setState(() { _isOtpSent = true; });
-    } catch (e) {
-      setState(() { _error = e.toString(); });
-    } finally {
-      setState(() { _isLoading = false; });
-    }
-  }
+      final endpoint = _isLogin ? '/auth/login' : '/auth/register';
+      final response = await http.post(
+        Uri.parse('http://127.0.0.1:3000$endpoint'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'username': username, 'password': password}),
+      );
 
-  Future<void> _verifyOtp() async {
-    final phone = _phoneController.text.trim();
-    final otp = _otpController.text.trim();
-    if (otp.isEmpty) return;
-
-    setState(() { _isLoading = true; _error = ""; });
-    try {
-      final isValid = await verifyOtp(url: 'ws://127.0.0.1:3000/ws', phone: phone, code: otp);
-      if (isValid) {
+      final data = jsonDecode(response.body);
+      
+      if (response.statusCode == 200 && data['success'] == true) {
+        if (!_isLogin) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Registered successfully! Now logging in...')));
+        }
         final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('user_phone', phone);
+        await prefs.setString('user_username', username);
         
         if (!mounted) return;
         Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => ProfileSetupScreen(phone: phone)),
+          MaterialPageRoute(builder: (_) => ProfileSetupScreen(username: username)),
         );
       } else {
-        setState(() { _error = "Invalid OTP"; });
+        setState(() { _error = data['message'] ?? 'Authentication failed'; });
       }
     } catch (e) {
       setState(() { _error = e.toString(); });
@@ -69,9 +67,9 @@ class _AuthScreenState extends State<AuthScreen> {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               const SizedBox(height: 40),
-              const Text(
-                'Login',
-                style: TextStyle(
+              Text(
+                _isLogin ? 'Login' : 'Register',
+                style: const TextStyle(
                   fontSize: 28,
                   fontWeight: FontWeight.bold,
                   color: Color(0xFF183012),
@@ -80,10 +78,10 @@ class _AuthScreenState extends State<AuthScreen> {
               const SizedBox(height: 48),
               
               TextField(
-                controller: _phoneController,
+                controller: _usernameController,
                 decoration: InputDecoration(
-                  prefixIcon: const Icon(Icons.phone_outlined, color: Colors.grey),
-                  hintText: 'Phone Number',
+                  prefixIcon: const Icon(Icons.person_outline, color: Colors.grey),
+                  hintText: 'Username',
                   hintStyle: const TextStyle(color: Colors.grey),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
                   enabledBorder: OutlineInputBorder(
@@ -95,17 +93,15 @@ class _AuthScreenState extends State<AuthScreen> {
                     borderSide: const BorderSide(color: Color(0xFF183012)),
                   ),
                 ),
-                keyboardType: TextInputType.phone,
-                enabled: !_isOtpSent && !_isLoading,
+                enabled: !_isLoading,
               ),
               const SizedBox(height: 16),
               
               TextField(
-                controller: _otpController,
+                controller: _passwordController,
                 decoration: InputDecoration(
                   prefixIcon: const Icon(Icons.lock_outline, color: Colors.grey),
-                  suffixIcon: const Icon(Icons.visibility_off_outlined, color: Colors.grey),
-                  hintText: 'OTP Code',
+                  hintText: 'Password',
                   hintStyle: const TextStyle(color: Colors.grey),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
                   enabledBorder: OutlineInputBorder(
@@ -117,26 +113,11 @@ class _AuthScreenState extends State<AuthScreen> {
                     borderSide: const BorderSide(color: Color(0xFF183012)),
                   ),
                 ),
-                keyboardType: TextInputType.number,
-                enabled: _isOtpSent && !_isLoading,
+                enabled: !_isLoading,
                 obscureText: true,
               ),
               
               const SizedBox(height: 16),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: () {},
-                  child: const Text(
-                    'Forgot Password?',
-                    style: TextStyle(
-                      color: Colors.grey,
-                      decoration: TextDecoration.underline,
-                    ),
-                  ),
-                ),
-              ),
-              
               if (_error.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text(_error, style: const TextStyle(color: Colors.red)),
@@ -148,9 +129,7 @@ class _AuthScreenState extends State<AuthScreen> {
                 width: double.infinity,
                 height: 56,
                 child: ElevatedButton(
-                  onPressed: _isLoading
-                      ? null
-                      : (_isOtpSent ? _verifyOtp : _requestOtp),
+                  onPressed: _isLoading ? null : _authenticate,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF183012),
                     foregroundColor: Colors.white,
@@ -162,7 +141,7 @@ class _AuthScreenState extends State<AuthScreen> {
                   child: _isLoading
                       ? const SizedBox(height: 24, width: 24, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
                       : Text(
-                          _isOtpSent ? 'Verify OTP' : 'Request OTP',
+                          _isLogin ? 'Login' : 'Register',
                           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                         ),
                 ),
@@ -170,51 +149,17 @@ class _AuthScreenState extends State<AuthScreen> {
               
               const SizedBox(height: 32),
               Row(
-                children: [
-                  Expanded(child: Divider(color: Colors.grey[200])),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 16),
-                    child: Text('or', style: TextStyle(color: Colors.grey)),
-                  ),
-                  Expanded(child: Divider(color: Colors.grey[200])),
-                ],
-              ),
-              const SizedBox(height: 32),
-              
-              _buildSocialButton(
-                icon: Icons.g_mobiledata,
-                text: 'Continue with Google',
-                color: const Color(0xFFE8F0E4),
-                textColor: const Color(0xFF183012),
-                iconColor: Colors.blue,
-              ),
-              const SizedBox(height: 12),
-              
-              _buildSocialButton(
-                icon: Icons.apple,
-                text: 'Continue with Apple',
-                color: const Color(0xFF90E060),
-                textColor: const Color(0xFF183012),
-                iconColor: Colors.black,
-              ),
-              const SizedBox(height: 12),
-              
-              _buildSocialButton(
-                icon: Icons.person_outline,
-                text: 'Continue As Guest',
-                color: const Color(0xFFE8F0E4),
-                textColor: const Color(0xFF183012),
-                iconColor: const Color(0xFF183012),
-              ),
-              
-              const SizedBox(height: 32),
-              Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Text('Need an account? ', style: TextStyle(color: Colors.grey)),
+                  Text(_isLogin ? 'Need an account? ' : 'Already have an account? ', style: const TextStyle(color: Colors.grey)),
                   GestureDetector(
-                    onTap: () {},
-                    child: const Text('Sign up', style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF183012))),
+                    onTap: () {
+                      setState(() {
+                        _isLogin = !_isLogin;
+                        _error = "";
+                      });
+                    },
+                    child: Text(_isLogin ? 'Sign up' : 'Login', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF183012))),
                   ),
                 ],
               ),
@@ -224,37 +169,11 @@ class _AuthScreenState extends State<AuthScreen> {
       ),
     );
   }
-
-  Widget _buildSocialButton({required IconData icon, required String text, required Color color, required Color textColor, required Color iconColor}) {
-    return SizedBox(
-      width: double.infinity,
-      height: 56,
-      child: ElevatedButton(
-        onPressed: () {},
-        style: ElevatedButton.styleFrom(
-          backgroundColor: color,
-          foregroundColor: textColor,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(30),
-          ),
-          elevation: 0,
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, color: iconColor, size: 28),
-            const SizedBox(width: 8),
-            Text(text, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 class ProfileSetupScreen extends StatefulWidget {
-  final String phone;
-  const ProfileSetupScreen({Key? key, required this.phone}) : super(key: key);
+  final String username;
+  const ProfileSetupScreen({Key? key, required this.username}) : super(key: key);
 
   @override
   State<ProfileSetupScreen> createState() => _ProfileSetupScreenState();
@@ -272,8 +191,8 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     try {
       final client = await ChatClient.connect(
         url: 'ws://127.0.0.1:3000/ws',
-        deviceId: widget.phone,
-        dbPath: 'app_${widget.phone}.db',
+        deviceId: widget.username,
+        dbPath: 'app_${widget.username}.db',
       );
       
       await client.saveProfile(
@@ -287,7 +206,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
 
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => ModernChatScreen(client: client, deviceId: widget.phone)),
+        MaterialPageRoute(builder: (_) => ModernChatScreen(client: client, deviceId: widget.username)),
       );
     } catch (e) {
       // Handle error

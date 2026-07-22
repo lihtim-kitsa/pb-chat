@@ -5,6 +5,7 @@ import 'package:app/src/rust/api/client.dart';
 import 'package:app/src/rust/api/board.dart';
 import 'package:app/src/rust/frb_generated.dart';
 import 'package:app/settings_screen.dart';
+import 'package:app/screens/settings_ui.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:app/screens/whiteboard_screen.dart';
 import 'dart:io';
@@ -26,17 +27,17 @@ Future<void> main() async {
   await RustLib.init();
   
   final prefs = await SharedPreferences.getInstance();
-  final phone = prefs.getString('user_phone');
+  final username = prefs.getString('user_username');
   final profileDone = prefs.getBool('profile_setup_done') ?? false;
   
   Widget initialScreen;
-  if (phone == null) {
+  if (username == null) {
     initialScreen = const AuthScreen();
   } else if (!profileDone) {
-    initialScreen = ProfileSetupScreen(phone: phone);
+    initialScreen = ProfileSetupScreen(username: username);
   } else {
     // We will initialize the client in ModernChatScreen since it's async
-    initialScreen = ModernChatScreen(deviceId: phone);
+    initialScreen = ModernChatScreen(deviceId: username);
   }
   
   runApp(DropApp(initialScreen: initialScreen));
@@ -109,10 +110,6 @@ class ModernChatScreen extends StatefulWidget {
 }
 
 class _ModernChatScreenState extends State<ModernChatScreen> {
-  late final TextEditingController _deviceController; // Used as Username now
-  final TextEditingController _passwordController = TextEditingController();
-  bool _isLogin = true;
-  bool _isLoading = false;
   final TextEditingController _newContactController = TextEditingController();
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
@@ -163,7 +160,6 @@ class _ModernChatScreenState extends State<ModernChatScreen> {
   @override
   void initState() {
     super.initState();
-    _deviceController = TextEditingController(text: widget.deviceId);
     
     _messageController.addListener(() {
       final isTyping = _messageController.text.isNotEmpty;
@@ -241,7 +237,7 @@ class _ModernChatScreenState extends State<ModernChatScreen> {
                     if (groupName.isEmpty || selectedMembers.isEmpty) return;
                     Navigator.pop(context);
                     if (_client != null) {
-                      final allMembers = [...selectedMembers, _deviceController.text];
+                      final allMembers = [...selectedMembers, widget.deviceId];
                       final groupId = await _client!.createGroup(
                         url: 'ws://127.0.0.1:3000/ws',
                         name: groupName,
@@ -274,7 +270,6 @@ class _ModernChatScreenState extends State<ModernChatScreen> {
   void dispose() {
     _cleanupTimer?.cancel();
     _messageSub?.cancel();
-    _deviceController.dispose();
     _newContactController.dispose();
     _messageController.dispose();
     _audioRecorder.dispose();
@@ -285,42 +280,6 @@ class _ModernChatScreenState extends State<ModernChatScreen> {
     _localRenderer.dispose();
     _remoteRenderer.dispose();
     super.dispose();
-  }
-
-  Future<void> _authenticate() async {
-    final username = _deviceController.text.trim();
-    final password = _passwordController.text.trim();
-
-    if (username.isEmpty || password.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Username and password are required')));
-      return;
-    }
-
-    setState(() => _isLoading = true);
-
-    try {
-      final endpoint = _isLogin ? '/auth/login' : '/auth/register';
-      final response = await http.post(
-        Uri.parse('http://127.0.0.1:3000$endpoint'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'username': username, 'password': password}),
-      );
-
-      final data = jsonDecode(response.body);
-      
-      if (response.statusCode == 200 && data['success'] == true) {
-        if (!_isLogin) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Registered successfully! Now logging in...')));
-        }
-        await _connect();
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(data['message'] ?? 'Authentication failed'), backgroundColor: Colors.red));
-      }
-    } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error connecting to server: $e'), backgroundColor: Colors.red));
-    } finally {
-      setState(() => _isLoading = false);
-    }
   }
 
   Future<void> _connect() async {
@@ -366,7 +325,7 @@ class _ModernChatScreenState extends State<ModernChatScreen> {
       } else if (msg.from == _selectedContact || msg.to == _selectedContact) {
         if (_selectedContact != null) {
           _loadHistory(_selectedContact!);
-          if (msg.from != _deviceController.text && msg.msgType == "text") {
+          if (msg.from != widget.deviceId && msg.msgType == "text") {
             _client!.sendReceipt(
               url: 'ws://127.0.0.1:3000/ws',
               targetDeviceId: msg.from,
@@ -376,12 +335,12 @@ class _ModernChatScreenState extends State<ModernChatScreen> {
           }
         }
       } else {
-        if (!_contacts.contains(msg.from) && msg.from != _deviceController.text) {
+        if (!_contacts.contains(msg.from) && msg.from != widget.deviceId) {
           setState(() {
             _contacts.add(msg.from);
           });
         }
-        if (msg.from != _deviceController.text && msg.msgType == "text") {
+        if (msg.from != widget.deviceId && msg.msgType == "text") {
           _client!.sendReceipt(
             url: 'ws://127.0.0.1:3000/ws',
             targetDeviceId: msg.from,
@@ -1110,45 +1069,8 @@ class _ModernChatScreenState extends State<ModernChatScreen> {
   Widget build(BuildContext context) {
     if (_client == null) {
       return Scaffold(
-        body: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(_isLogin ? 'LOGIN' : 'REGISTER', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Theme.of(context).primaryColor)),
-              const SizedBox(height: 24),
-              SizedBox(
-                width: 300,
-                child: TextField(
-                  controller: _deviceController,
-                  decoration: const InputDecoration(labelText: 'Username', border: OutlineInputBorder()),
-                ),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: 300,
-                child: TextField(
-                  controller: _passwordController,
-                  obscureText: true,
-                  decoration: const InputDecoration(labelText: 'Password', border: OutlineInputBorder()),
-                ),
-              ),
-              const SizedBox(height: 24),
-              if (_isLoading)
-                const CircularProgressIndicator()
-              else
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(backgroundColor: Theme.of(context).primaryColor, minimumSize: const Size(300, 50)),
-                  onPressed: _authenticate,
-                  child: Text(_isLogin ? 'Login' : 'Register', style: const TextStyle(color: Colors.white, fontSize: 16)),
-                ),
-              const SizedBox(height: 16),
-              TextButton(
-                onPressed: () => setState(() => _isLogin = !_isLogin),
-                child: Text(_isLogin ? 'Need an account? Register' : 'Already have an account? Login'),
-              ),
-            ],
-          ),
-        ),
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+        body: const Center(child: CircularProgressIndicator()),
       );
     }
 
@@ -1244,7 +1166,7 @@ class _ModernChatScreenState extends State<ModernChatScreen> {
               ),
               onSubmitted: (val) {
                 if (_client != null) {
-                   _client!.setContactStatus(id: _deviceController.text, status: val);
+                   _client!.setContactStatus(id: widget.deviceId, status: val);
                 }
               },
             ),
@@ -1280,7 +1202,10 @@ class _ModernChatScreenState extends State<ModernChatScreen> {
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (context) => SettingsScreen(dbPath: 'app_${_deviceController.text}.db'),
+                  builder: (context) => SettingsUiScreen(
+                    username: widget.deviceId,
+                    name: _presence[widget.deviceId]?['name'] ?? widget.deviceId,
+                  ),
                 ),
               );
             }
@@ -1449,7 +1374,7 @@ class _ModernChatScreenState extends State<ModernChatScreen> {
                 itemCount: _messages.length,
                 itemBuilder: (context, index) {
                   final msg = _messages[index];
-                  final isMe = msg.from == _deviceController.text;
+                  final isMe = msg.from == widget.deviceId;
                   
                   bool isGroup = _groups.any((g) => g.$1 == _selectedContact);
                   return _buildMessageBubble(msg, isMe, isGroup);
