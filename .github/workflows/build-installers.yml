@@ -120,13 +120,13 @@ jobs:
         run: flutter build apk --release
 
       - name: Upload Linux Binary
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v4
         with:
           name: pballs-chat-linux
           path: drop-app/app/build/linux/x64/release/bundle/
 
       - name: Upload Android APK
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v4
         with:
           name: pballs-chat-android-apk
           path: drop-app/app/build/app/outputs/flutter-apk/app-release.apk
